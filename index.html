@@ -1,0 +1,839 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>特训营 - 战场指挥中心 (高精度算法版)</title>
+    <style>
+        /* 严格保留营地二原始样式 */
+        :root {
+            --bg: #050a12; --card: #121a25; 
+            --c-bronze: #cd7f32; --c-silver: #bdc3c7; --c-gold: #f9d423;
+            --c-platinum: #00ced1; --c-challenger: #ff3f34;
+            --lol-blue: #00d2ff; --text-main: #e6edf3;
+            --btn-off: #1e2328; --btn-border: #3c3c41;
+            --danger: #e74c3c;
+        }
+        
+        body { background: var(--bg); color: var(--text-main); font-family: 'Segoe UI', 'Microsoft YaHei', sans-serif; margin: 0; user-select: none; overflow-x: hidden; }
+        
+        #init-overlay {
+            position: fixed; top: 0; left: 0; width: 100vw; height: 100vh;
+            background: rgba(5, 10, 18, 0.95); z-index: 99999;
+            display: flex; flex-direction: column; justify-content: center; align-items: center;
+            cursor: pointer; backdrop-filter: blur(5px);
+        }
+        #init-overlay h1 { font-size: 3rem; color: #f9d423; text-shadow: 0 0 20px #e67e22; animation: pulse 1s infinite; }
+        #init-overlay p { color: #aaa; margin-top: 20px; font-size: 1.2rem; }
+
+        #penta-overlay {
+            position: fixed; top: 0; left: 0; width: 100vw; height: 100vh;
+            background: rgba(0, 0, 0, 0.85); z-index: 20000;
+            display: none; flex-direction: column; justify-content: center; align-items: center;
+            backdrop-filter: blur(2px);
+        }
+        #penta-overlay.active { display: flex; animation: flashBang 0.2s ease-out; }
+        
+        .penta-text-cn {
+            font-size: 8rem; font-weight: 900; color: #ff3f34;
+            text-shadow: 0 0 10px #000, 0 0 30px #ff0000, 0 0 60px gold;
+            font-family: 'Microsoft YaHei', sans-serif;
+            animation: slam 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            letter-spacing: 10px; margin-bottom: 20px;
+            transform: scale(1);
+        }
+        .penta-text-en {
+            font-size: 4rem; font-weight: bold; color: #fff;
+            text-shadow: 0 0 20px #ff3f34; letter-spacing: 5px;
+            animation: slideUp 0.6s ease-out;
+        }
+        
+        @keyframes slam { 0% { transform: scale(3); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
+        @keyframes slideUp { 0% { transform: translateY(50px); opacity: 0; } 100% { transform: translateY(0); opacity: 1; } }
+        @keyframes flashBang { 0% { background: rgba(255,0,0,0.5); } 100% { background: rgba(0,0,0,0.85); } }
+
+        .header-controls {
+            background: rgba(18, 26, 37, 0.95); border-bottom: 2px solid #30363d;
+            padding: 10px 20px; position: sticky; top: 0; z-index: 1000;
+            display: flex; justify-content: space-between; align-items: center;
+            backdrop-filter: blur(10px); box-shadow: 0 4px 15px rgba(0,0,0,0.4);
+        }
+        .title-group { display: flex; align-items: center; gap: 15px; }
+        .title-group h1 { margin: 0; font-size: 1.1rem; color: var(--lol-blue); text-transform: uppercase; letter-spacing: 1px; }
+        
+        .header-btns { display: flex; gap: 8px; }
+        .btn-common { padding: 6px 12px; border-radius: 50px; cursor: pointer; font-weight: 900; font-size: 0.85rem; display: flex; align-items: center; gap: 4px; border: 2px solid; transition: transform 0.2s; }
+        .btn-common:hover { transform: scale(1.05); filter: brightness(1.1); }
+        .btn-common:active { transform: scale(0.95); }
+        
+        .btn-battle { background: linear-gradient(135deg, #ff4757 0%, #ff6b81 100%); border-color: #ff4757; color: white; animation: pulse-red 2s infinite; }
+        .btn-mvp { background: linear-gradient(135deg, #f9d423 0%, #e67e22 100%); border-color: #f9d423; color: #000; }
+        .btn-day-fmvp { background: linear-gradient(135deg, #2ecc71 0%, #27ae60 100%); border-color: #2ecc71; color: white; display: none; }
+        .btn-final-fmvp { background: linear-gradient(135deg, #8e44ad 0%, #9b59b6 100%); border-color: #a55eea; color: white; }
+        .btn-refresh { background: #34495e; border-color: #7f8c8d; color: white; margin-left: 10px; }
+
+        .control-group { display: flex; gap: 10px; align-items: center; }
+        select.selector { background: #1e2328; color: #f9d423; border: 1px solid #3c3c41; padding: 5px 10px; border-radius: 4px; font-weight: bold; cursor: pointer; }
+        button.btn-add { background: linear-gradient(45deg, #00d2ff, #3a7bd5); border: none; color: white; padding: 6px 15px; border-radius: 50px; cursor: pointer; font-weight: bold; }
+
+        .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 20px; padding: 20px; }
+        .card { background: var(--card); border-radius: 10px; padding: 15px; display: flex; flex-direction: column; gap: 12px; border: 2px solid #30363d; transition: all 0.3s ease; position: relative; overflow: hidden; }
+        
+        .rank-bronze { border-color: var(--c-bronze); }
+        .rank-silver { border-color: var(--c-silver); }
+        .rank-gold { border-color: var(--c-gold); box-shadow: 0 0 10px rgba(249, 212, 35, 0.1); }
+        .rank-platinum { border-color: var(--c-platinum); box-shadow: 0 0 10px rgba(0, 206, 209, 0.2); }
+        .rank-challenger { border: 3px solid transparent; background-image: linear-gradient(var(--card), var(--card)), linear-gradient(45deg, #ff3f34, #f9d423); background-origin: border-box; background-clip: content-box, border-box; box-shadow: 0 0 15px rgba(255, 63, 52, 0.3); }
+
+        .card-header { display: flex; justify-content: space-between; align-items: center; }
+        .user-info { display: flex; align-items: center; gap: 10px; }
+        .avatar { width: 45px; height: 45px; border-radius: 50%; background: #0b1016; border: 2px solid #444; color: #fff; display: flex; align-items: center; justify-content: center; font-weight: bold; font-size: 1.2rem; }
+        .rank-challenger .avatar { border-color: #ff3f34; color: #f9d423; }
+        .score-badge { text-align: right; }
+        .total-at { font-size: 1.4rem; font-weight: 900; color: var(--c-gold); line-height: 1; }
+        .sub-score { font-size: 0.75rem; color: #666; }
+
+        .editable-name { font-weight: bold; color: #fff; cursor: pointer; transition: color 0.2s; display: flex; align-items: center; gap: 5px; }
+        .editable-name:hover { color: var(--lol-blue); text-decoration: underline; }
+        .editable-icon { font-size: 0.8rem; opacity: 0.5; }
+
+        .badges-row { display: flex; gap: 5px; margin-top: 4px; font-size: 0.75rem; flex-wrap: wrap; }
+        .badge-item { display: flex; align-items: center; background: rgba(255,255,255,0.05); padding: 2px 6px; border-radius: 4px; gap: 2px; transition: transform 0.2s; cursor: help; }
+        .badge-item:hover { transform: scale(1.1); }
+        .badge-mvp-lesson { color: #f9d423; border: 1px solid #f9d423; }
+        .badge-mvp-day { color: #2ecc71; border: 1px solid #2ecc71; }
+        .badge-penta { background: linear-gradient(45deg, #b71c1c, #ff5252); color: #fff; border: 1px solid #ffd700; box-shadow: 0 0 5px #ff0000; animation: badgePulse 1.5s infinite; text-shadow: 1px 1px 0 #000; font-weight: bold; }
+        @keyframes badgePulse { 0% { box-shadow: 0 0 5px #ff0000; transform: scale(1); } 50% { box-shadow: 0 0 12px #ff0000, 0 0 5px #ffd700; transform: scale(1.05); } 100% { box-shadow: 0 0 5px #ff0000; transform: scale(1); } }
+
+        .daily-history { display: flex; gap: 4px; background: rgba(0,0,0,0.3); padding: 5px; border-radius: 6px; justify-content: space-between; margin-bottom: 5px;}
+        .hist-day { flex: 1; text-align: center; font-size: 0.75rem; background: #1e2328; border-radius: 4px; padding: 2px 0; color: #555; border: 1px solid #333; }
+        .hist-day.grade-val-S { color: #f9d423; border-color: #f9d423; background: rgba(249, 212, 35, 0.1); font-weight: bold; text-shadow: 0 0 5px #f9d423; }
+        .hist-day.grade-val-A { color: #a55eea; border-color: #a55eea; font-weight: bold; }
+        .hist-day.grade-val-B { color: #3498db; border-color: #3498db; }
+        .hist-day.grade-val-C { color: #2ecc71; border-color: #2ecc71; }
+        .hist-day.grade-val-D { color: #e74c3c; border-color: #e74c3c; }
+
+        .auto-eval-bar { background: #0b1016; padding: 8px 12px; border-radius: 6px; display: flex; justify-content: space-between; align-items: center; border: 1px solid #30363d; margin-top: 5px; }
+        .eval-left { font-size: 0.8rem; color: #888; }
+        .eval-right { font-weight: bold; display: flex; align-items: center; gap: 8px; }
+        
+        .grade-val-S { color: #f9d423; text-shadow: 0 0 5px #e74c3c; animation: pulse 1s infinite; }
+        .grade-val-A { color: #a55eea; }
+        .grade-val-B { color: #3498db; }
+        .grade-val-C { color: #2ecc71; }
+        .grade-val-D { color: #7f8c8d; }
+
+        .actions-area { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+        .skill-btn { background: var(--btn-off); border: 1px solid var(--btn-border); color: #888; padding: 10px; border-radius: 6px; cursor: pointer; text-align: center; display: flex; flex-direction: column; align-items: center; justify-content: center; transition: all 0.1s; position: relative; }
+        .skill-btn .label { font-size: 0.75rem; margin-bottom: 2px; }
+        .skill-btn .value { font-size: 1rem; font-weight: bold; font-family: 'Segoe UI', sans-serif; }
+        .skill-btn.active { background: rgba(0, 210, 255, 0.15); border-color: var(--lol-blue); color: var(--lol-blue); }
+        
+        .ask-btn.stage-1 { border-color: #f9d423; color: #f9d423; background: rgba(249, 212, 35, 0.1); }
+        .ask-btn.stage-2 { border-color: #ff9f43; color: #ff9f43; background: rgba(255, 159, 67, 0.1); }
+        .ask-btn.stage-3 { border-color: #ff3f34; color: #ff3f34; background: rgba(255, 63, 52, 0.1); }
+        .ask-btn.stage-4 { border-color: #a55eea; color: #a55eea; background: rgba(165, 94, 234, 0.1); box-shadow: 0 0 5px #a55eea; }
+        .ask-btn.stage-5 { border-color: #ff0000; color: #ff0000; background: rgba(255, 0, 0, 0.1); animation: pulse-red 1s infinite; text-shadow: 0 0 5px red; }
+        
+        .feynman-btn { grid-column: span 2; border-color: #a55eea; }
+        .feynman-btn.active-full { background: rgba(165, 94, 234, 0.2); color: #d2a4ff; border-color: #d2a4ff; }
+        .feynman-btn.active-late { background: rgba(243, 156, 18, 0.2); color: #f39c12; border-color: #f39c12; }
+
+        .punish-btn { grid-column: span 2; border-color: var(--danger); color: var(--danger); flex-direction: row; gap: 10px; margin-top: 5px; opacity: 0.7; }
+        .punish-btn:hover { background: rgba(231, 76, 60, 0.1); opacity: 1; }
+        .punish-btn:active { transform: scale(0.98); }
+        .punish-val { font-weight: bold; font-size: 1.1rem; }
+
+        .select-container { position: relative; background: var(--btn-off); border: 1px solid var(--btn-border); border-radius: 6px; overflow: hidden; }
+        .select-container select { width: 100%; height: 100%; background: transparent; color: #888; border: none; padding: 10px; font-weight: bold; appearance: none; cursor: pointer; text-align: center; font-size: 0.9rem; }
+        .select-container select:focus { outline: none; background: #2c3e50; }
+        .select-container.has-value { border-color: var(--lol-blue); background: rgba(0, 210, 255, 0.1); }
+        .select-container.has-value select { color: var(--lol-blue); }
+
+        .progress-container { margin-top: 10px; position: relative; }
+        .progress-info { display: flex; justify-content: space-between; font-size: 0.7rem; color: #888; margin-bottom: 3px; font-weight: bold; }
+        .progress-track { background: #000; height: 6px; border-radius: 3px; overflow: hidden; }
+        .progress-bar { height: 100%; width: 0%; transition: width 0.5s ease; }
+
+        /* 导出战报专用样式 */
+        .report-btn-v4 { 
+            grid-column: span 2; margin-top: 5px; background: rgba(56, 189, 248, 0.1); 
+            border: 1px solid var(--lol-blue); color: var(--lol-blue); padding: 12px; 
+            border-radius: 6px; font-weight: bold; cursor: pointer; transition: 0.3s;
+        }
+        .report-btn-v4:hover { background: var(--lol-blue); color: #000; }
+
+        .danmu { position: fixed; white-space: nowrap; font-weight: 900; font-size: 2.5rem; text-shadow: 2px 2px 4px #000; z-index: 9999; pointer-events: none; animation: moveDanmu 8s linear forwards; font-family: 'Segoe UI', 'Microsoft YaHei', sans-serif; }
+        
+        .danmu-super { 
+            font-size: 6rem; font-weight: 900; z-index: 20001; 
+            background: linear-gradient(90deg, #ff0000, #ffff00, #00ff00, #00ffff, #0000ff, #ff00ff, #ff0000);
+            background-size: 400% auto;
+            color: #fff; 
+            -webkit-background-clip: text; background-clip: text;
+            -webkit-text-fill-color: transparent;
+            filter: drop-shadow(0 0 5px rgba(255,255,255,0.8)) drop-shadow(0 0 10px rgba(255,215,0,0.6));
+            animation: moveDanmu 7s linear forwards, rainbowFlow 2s linear infinite;
+        }
+        .danmu-super span { display: inline-block; animation: violentShake 0.15s infinite; }
+
+        @keyframes rainbowFlow { 0% { background-position: 0% 50%; } 100% { background-position: 100% 50%; } }
+        @keyframes violentShake { 0% { transform: translate(2px, 1px) rotate(0deg); } 50% { transform: translate(-3px, 0px) rotate(1deg); } 100% { transform: translate(1px, -1px) rotate(-1deg); } }
+        @keyframes moveDanmu { from { left: 100%; transform: translateX(0); } to { left: -100%; transform: translateX(-100%); } }
+        @keyframes pulse { 0% { transform: scale(1); } 50% { transform: scale(1.1); } 100% { transform: scale(1); } }
+        @keyframes pulse-red { 0% { box-shadow: 0 0 0 0 rgba(255, 71, 87, 0.7); } 70% { box-shadow: 0 0 0 10px rgba(255, 71, 87, 0); } 100% { box-shadow: 0 0 0 0 rgba(255, 71, 87, 0); } }
+
+        #mvp-overlay { position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; background: rgba(0,0,0,0.95); z-index: 10001; display: none; flex-direction: column; align-items: center; justify-content: center; backdrop-filter: blur(10px); }
+        #mvp-overlay.active { display: flex; animation: fadeIn 0.5s; }
+        .mvp-title { font-size: 3rem; color: #f9d423; font-weight: 900; margin-bottom: 10px; text-shadow: 0 0 20px #e67e22; letter-spacing: 5px; }
+        .mvp-name { font-size: 5rem; color: #fff; font-weight: bold; margin-bottom: 5px; text-shadow: 5px 5px 0px #333; }
+        .mvp-score { font-size: 2rem; color: var(--lol-blue); font-family: monospace; margin-bottom: 20px; }
+        .fmvp-streak-info { font-size: 1.5rem; color: #ff3f34; margin-bottom: 15px; font-weight: bold; letter-spacing: 2px; }
+        .close-overlay { margin-top: 20px; padding: 10px 30px; border: 2px solid #fff; background: transparent; color: #fff; cursor: pointer; font-size: 1.2rem; border-radius: 30px; }
+        .fmvp-style .mvp-title { color: #a55eea; text-shadow: 0 0 20px #8e44ad; }
+        .fmvp-style .mvp-name { color: #ff3f34; text-shadow: 5px 5px 0px #000; animation: pulse 1s infinite; position: relative; }
+        .fmvp-style .mvp-name::before { content: "👑"; position: absolute; top: -60px; left: 50%; transform: translateX(-50%) rotate(-10deg); font-size: 4rem; filter: drop-shadow(0 0 10px gold); }
+
+        .mvp-rank-list { width: 60%; max-width: 600px; max-height: 30vh; overflow-y: auto; background: rgba(255, 255, 255, 0.05); border-radius: 10px; padding: 15px; border: 1px solid #333; margin-top: 10px; }
+        .rank-item { display: flex; justify-content: space-between; padding: 8px 15px; border-bottom: 1px solid rgba(255,255,255,0.1); font-size: 1.1rem; color: #ccc; }
+        .rank-item:last-child { border-bottom: none; }
+        .rank-item.top-2 { color: #bdc3c7; font-weight: bold; }
+        .rank-item.top-3 { color: #cd7f32; font-weight: bold; }
+        .rank-item span:first-child { display: flex; gap: 10px; }
+
+        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+    </style>
+</head>
+<body>
+
+<div id="init-overlay" onclick="initSystem()">
+    <h1>点击屏幕开启战场</h1>
+    <p>Initialize Battlefield System</p>
+</div>
+
+<div id="penta-overlay">
+    <div class="penta-text-cn">五连绝世！！</div>
+    <div class="penta-text-en">PENTA KILL</div>
+</div>
+
+<audio id="audio-firstblood" src="league-of-legends-first-blood-sound.mp3" preload="auto"></audio>
+<audio id="audio-doublekill" src="double-kill-lol.mp3" preload="auto"></audio>
+<audio id="audio-triplekill" src="triple-kill-lol.mp3" preload="auto"></audio>
+<audio id="audio-quadrakill" src="quadrakill-lol.mp3" preload="auto"></audio>
+<audio id="audio-pentakill" src="pentakill-sound-effect-download-link.mp3" preload="auto"></audio>
+<audio id="audio-start" src="the-battle-has-begun.mp3" preload="auto"></audio>
+<audio id="audio-minions" src="minions-have-spawned.mp3" preload="auto"></audio>
+<audio id="snd-p1" src="a-summoner-has-disconnected.mp3" preload="auto"></audio>
+<audio id="snd-p2" src="your-inhibitor-is-under-attack.mp3" preload="auto"></audio>
+<audio id="snd-p3" src="mlbb-you-have-been-slain.mp3" preload="auto"></audio>
+<audio id="snd-p4" src="defeat_90KWHvE.mp3" preload="auto"></audio>
+<audio id="audio-victory" src="victory!-made-with-Voicemod.mp3" preload="auto"></audio>
+<audio id="audio-legendary" src="legendary2_1.mp3" preload="auto"></audio>
+<audio id="audio-fmvp-1" src="unstoppable.mp3" preload="auto"></audio>
+<audio id="audio-fmvp-2" src="killing_spree.mp3" preload="auto"></audio>
+<audio id="audio-fmvp-3" src="rampage.mp3" preload="auto"></audio>
+<audio id="audio-fmvp-4" src="dominating.mp3" preload="auto"></audio>
+<audio id="audio-fmvp-5" src="legendary2_1.mp3" preload="auto"></audio>
+<audio id="audio-rankup" src="mastery-emote-tier-5.mp3" preload="auto"></audio>
+
+<div id="mvp-overlay">
+    <div id="mvp-title" class="mvp-title">MATCH MVP</div>
+    <div id="mvp-name" class="mvp-name">学员姓名</div>
+    <div id="mvp-score" class="mvp-score">SCORE: 0</div>
+    <div id="fmvp-streak" class="fmvp-streak-info" style="display:none;"></div>
+    <div id="mvp-rank-list" class="mvp-rank-list"></div>
+    <button class="close-overlay" onclick="document.getElementById('mvp-overlay').classList.remove('active')">关闭结算</button>
+</div>
+
+<div class="header-controls">
+    <div class="title-group">
+        <h1>战场指挥中心 V8.9</h1>
+        <div class="header-btns">
+            <button class="btn-common btn-battle" onclick="startBattle()"><span>⚔️</span> 出击</button>
+            <button class="btn-common btn-mvp" onclick="showLessonMVP()">🏅 本堂MVP</button>
+            <button class="btn-common btn-day-fmvp" onclick="showDailyFMVP()">📅 本日FMVP</button>
+            <button class="btn-common btn-final-fmvp" onclick="showGrandFMVP()">🏆 总榜FMVP</button>
+        </div>
+    </div>
+    <div class="control-group">
+        <select id="classSelect" class="selector" onchange="updateSchedule()">
+            <option value="A">高一A班</option>
+            <option value="B">高一B班</option>
+            <option value="G2" selected>高二班</option>
+        </select>
+        <select id="daySelect" class="selector" onchange="updateSchedule()">
+            <option value="1">Day 1</option><option value="2">Day 2</option><option value="3">Day 3</option><option value="4">Day 4</option><option value="5">Day 5</option>
+        </select>
+        <select id="lessonSelect" class="selector" onchange="manualSortAndRender()">
+            </select>
+        <button class="btn-common btn-refresh" onclick="manualSortAndRender()">🔄 刷新排名</button>
+        <button class="btn-add" onclick="addStudent()">+ 学员</button>
+    </div>
+</div>
+
+<div class="grid" id="studentGrid"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.5.1/dist/confetti.browser.min.js"></script>
+<script>
+    const CLASS_SCHEDULES = {
+        "A": {
+            1: ["Energies (11:20)", "Intermolecular Forces", "Redox Chemistry", "Redox Chemistry(Cont.)", "VSEPR+hybridisation"],
+            2: ["Kinetics and Equilibria", "Organic Chemistry", "Atomic Structure", "Acid base and equilibrium", "Organic:Halogenoalkanes", "Alcohols", "Mass spectra and IR"],
+            3: ["Resonance", "Stereochemistry", "Kinetics (11A)", "Kinetics (11B)", "U3 Lab:Molar Volume", "U3 Lab:Rates", "Organic Chemistry Ex."],
+            4: ["Sn1/2", "Sn1/2", "Thermal Dynamics", "Entropy and Energetics", "EPQ选题设计", "摩尔盐制备实验", "Reaction kinetics (P1)"],
+            5: ["Kinetics", "Lattice energy", "Entropy and Energetics", "Luminol 鲁米诺", "Chemical Equilibria", "Chemical Equilibria", "Reaction kinetics (P2)"]
+        },
+        "B": {
+            1: ["学术论坛 (1)", "学术论坛 (2)", "Review & Atomic Structure", "Bonding and Structure", "Introductory Organic Chemistry", "Topic 5: Alkenes", "Topic 4-5 竞赛拓展"],
+            2: ["Topic 6: Energies (1)", "Topic 6: Energies (2)", "Topic 6 竞赛拓展", "Topic 6: Energies 拓展", "Topic 7A: Intermolecular Forces", "Topic 7B: Intermolecular Forces", "Topic 7 竞赛拓展"],
+            3: ["Topic 8A: Redox Chemistry", "Topic 8A 竞赛拓展", "Topic 8A 习题课", "U3 实验: Molar Volume", "Topic 8B: Redox Chemistry", "Topic 8 竞赛拓展", "Topic 7 竞赛拓展 (续)"],
+            4: ["Topic 9: Kinetics & Equilibria", "Topic 9 竞赛拓展", "Equilibria: Le Chatelier's", "U3 实验: Hydrolysis", "Topic 10: Organic Chemistry", "Topic 10 竞赛拓展", "Topic 10 竞赛拓展 (续)"],
+            5: ["Topic 10B: Alcohols", "Topic 10B 竞赛拓展", "EPQ 选题与实验设计", "摩尔盐制备原理与实验", "鲁米诺动力学实验", "鲁米诺动力学竞赛拓展"]
+        },
+        "G2": {
+            1: ["学术论坛 (1)", "学术论坛 (2)", "VSEPR + hybridisation", "Resonance", "Safety & Industry Intro + 习题1", "Atomic Structure and chemical bond", "Atomic Structure and chemical bond"],
+            2: ["Solutions, gases, stoichiometry", "Solutions, gases, stoichiometry (续)", "Kinetics review (1h)", "Entropy and Energetics", "Thermodynamics & Kinetics (CCC) 习题4", "Thermodynamics & Kinetics (CCC) 习题4 (续)", "Chemical Equilibria + Redox reaction"],
+            3: ["Chemical Equilibria", "Chemical Equilibria (续)", "Rate", "Chemical Cell (1h)", "Transition Metals + Organic (P1)", "Transition Metals + Organic (P2)", "Transition Metals + Organic (P3)"],
+            4: ["carbonyl part 2", "CCC, 习题9, Organic", "Transition Metal 1", "Transition Metal 2", "benzene", "amine", "amine"],
+            5: ["amine", "竞赛拓展", "Aromatic", "Sn1/Sn2", "Sn1/Sn2", "Sn1/Sn2", "Sn1/Sn2"]
+        }
+    };
+
+    function initSystem() {
+        const overlay = document.getElementById('init-overlay');
+        overlay.style.opacity = '0';
+        setTimeout(() => overlay.style.display = 'none', 500);
+        document.querySelectorAll('audio').forEach(audio => {
+            audio.muted = true;
+            audio.play().then(() => { audio.pause(); audio.currentTime = 0; audio.muted = false; }).catch(() => {});
+        });
+    }
+
+    const CONFIG = {
+        maxScore: 1970, 
+        dailyMax: { 1: 330, 2: 410, 3: 410, 4: 410, 5: 410 },
+        lessonMax: 40,
+        ranks: [
+            { name: "最强王者", min: 1850, css: "rank-challenger", color: "#ff3f34" },
+            { name: "华贵白金", min: 1400, css: "rank-platinum", color: "#00ced1" },
+            { name: "荣耀黄金", min: 800, css: "rank-gold", color: "#f9d423" },
+            { name: "不屈白银", min: 400, css: "rank-silver", color: "#bdc3c7" },
+            { name: "英勇黄铜", min: 0, css: "rank-bronze", color: "#cd7f32" }
+        ],
+        values: { sign: 10, ask_step: 4, ask_max: 20, feynman_full: 80, feynman_late: 40, punish_step: 5 },
+        tiers: {
+            impression: { max: 10, options: [ { label: "评价: 积极 (+10)", val: 10 }, { label: "评价: 良好 (+5)", val: 5 }, { label: "评价: 无", val: 0 } ]},
+            hw: { max: 40, options: [ { label: "作业: 100分", val: 40 }, { label: "作业: 90-99", val: 36 }, { label: "作业: 80-89", val: 32 }, { label: "作业: 70-79", val: 28 }, { label: "作业: 60-69", val: 24 }, { label: "作业: <60", val: 20 }, { label: "作业: 未交", val: 0 } ]},
+            quiz: { max: 10, options: [ { label: "小测: 100分", val: 10 }, { label: "小测: 80-99", val: 8 }, { label: "小测: 60-79", val: 6 }, { label: "小测: <60", val: 4 }, { label: "小测: 未做", val: 0 } ]}
+        }
+    };
+
+    let students = [{ id: 1, name: "演示学员", scores: {}, stats: { lessonMvp: 0, dayMvp: 0, penta: 0 } }]; 
+    let currentDay = 1;
+    let currentLesson = 1;
+
+    document.addEventListener('DOMContentLoaded', () => { updateSchedule(); });
+
+    function updateSchedule() {
+        const classVal = document.getElementById('classSelect').value;
+        currentDay = parseInt(document.getElementById('daySelect').value);
+        const lessonSelect = document.getElementById('lessonSelect');
+        const contents = CLASS_SCHEDULES[classVal][currentDay] || [];
+        lessonSelect.innerHTML = '';
+        contents.forEach((name, i) => {
+            const opt = document.createElement('option');
+            opt.value = i + 1;
+            opt.innerText = `L${i+1}: ${name}`;
+            lessonSelect.appendChild(opt);
+        });
+        currentLesson = 1; 
+        manualSortAndRender(); 
+    }
+
+    function findStudent(id) { return students.find(s => s.id === id); }
+    function ensureData(s) {
+        if(!s.scores[currentDay]) s.scores[currentDay] = {};
+        if(!s.scores[currentDay][currentLesson]) s.scores[currentDay][currentLesson] = {};
+        return s.scores[currentDay][currentLesson];
+    }
+    function getLessonDynamicScore(s, d, l) {
+        if (!s.scores[d] || !s.scores[d][l]) return 0;
+        const data = s.scores[d][l];
+        return (data.ask||0) + (data.exam||0) + (data.imp||0) - (data.punish||0);
+    }
+    function getDayFixedScore(s, d) {
+        let maxSign = 0, maxFeyn = 0, maxHW = 0;
+        if (s.scores[d]) {
+            Object.values(s.scores[d]).forEach(lData => {
+                if((lData.sign||0) > maxSign) maxSign = lData.sign;
+                if((lData.feynman||0) > maxFeyn) maxFeyn = lData.feynman;
+                if((lData.hw||0) > maxHW) maxHW = lData.hw;
+            });
+        }
+        return maxSign + maxFeyn + maxHW;
+    }
+    function getDayFinalScore(s, d) {
+        let dynamicTotal = 0;
+        const classVal = document.getElementById('classSelect').value;
+        const maxL = CLASS_SCHEDULES[classVal][d].length;
+        for(let l=1; l<=maxL; l++) dynamicTotal += getLessonDynamicScore(s, d, l);
+        return dynamicTotal + getDayFixedScore(s, d);
+    }
+    function getCampTotal(s) {
+        let total = 0;
+        for(let d=1; d<=5; d++) total += getDayFinalScore(s, d);
+        return Math.max(0, total);
+    }
+    function getLessonDisplayScore(s, d, l) { return getLessonDynamicScore(s, d, l); }
+    function getLessonGradeChar(score) {
+        const pct = score / CONFIG.lessonMax;
+        if (pct >= 0.9) return 'S'; if (pct >= 0.8) return 'A'; if (pct >= 0.7) return 'B'; if (pct >= 0.6) return 'C'; return 'D';
+    }
+    function getDailyGradeChar(score, day) {
+        const max = CONFIG.dailyMax[day]; if (!max) return 'D';
+        const pct = score / max;
+        if (pct >= 0.9) return 'S'; if (pct >= 0.8) return 'A'; if (pct >= 0.7) return 'B'; if (pct >= 0.6) return 'C'; return 'D';
+    }
+    function getNextRankInfo(currentScore) {
+        if (currentScore >= CONFIG.ranks[0].min) return { name: "已达巅峰", min: CONFIG.maxScore, diff: 0 };
+        for (let i = 0; i < CONFIG.ranks.length; i++) {
+            if (CONFIG.ranks[i].min > currentScore) continue;
+            if (i === 0) return { name: "已达巅峰", min: CONFIG.maxScore, diff: 0 };
+            return { name: CONFIG.ranks[i-1].name, min: CONFIG.ranks[i-1].min, diff: CONFIG.ranks[i-1].min - currentScore };
+        }
+        return { name: CONFIG.ranks[3].name, min: CONFIG.ranks[3].min, diff: CONFIG.ranks[3].min - currentScore };
+    }
+    function getRank(score) { return CONFIG.ranks.find(r => score >= r.min) || CONFIG.ranks[4]; }
+    function renameStudent(id) {
+        let s = findStudent(id); if (!s) return;
+        const newName = prompt("请输入新的学员姓名:", s.name);
+        if (newName && newName.trim() !== "") { s.name = newName.trim(); renderGrid(); }
+    }
+    function tryPlayAudio(id) {
+        const el = document.getElementById(id);
+        if(el) { el.currentTime=0; el.play().catch(e=>console.log("Audio Error:", e)); }
+    }
+    function startBattle() {
+        createDanmu("⚔️ THE BATTLE HAS BEGUN!", "#ff3f34");
+        confetti({ particleCount: 150, spread: 100, origin: { y: 0.6 } });
+        tryPlayAudio('audio-start');
+    }
+    function checkRankUp(s, oldTotal) {
+        const newTotal = getCampTotal(s);
+        const oldRank = getRank(oldTotal);
+        const newRank = getRank(newTotal);
+        if (newRank.min > oldRank.min) {
+            createDanmu(`🎉 恭喜 [${s.name}] 晋升 【${newRank.name}】!`, newRank.color);
+            tryPlayAudio('audio-rankup'); 
+            confetti({ particleCount: 200, spread: 100, origin: { y: 0.6 }, colors: [newRank.color, '#fff'] });
+        }
+    }
+    function generateRankListHTML(sortedStudents, getScoreFunc) {
+        let html = '';
+        for(let i = 1; i < sortedStudents.length; i++) {
+            const s = sortedStudents[i];
+            const score = getScoreFunc(s);
+            let rankClass = ''; if (i === 1) rankClass = 'top-2'; if (i === 2) rankClass = 'top-3';
+            html += `<div class="rank-item ${rankClass}"><span>#${i+1} ${s.name}</span><span>${score}</span></div>`;
+        }
+        if (sortedStudents.length <= 1) html = '<div class="rank-item" style="justify-content:center; color:#666;">- 暂无其他排名 -</div>';
+        return html;
+    }
+    function showLessonMVP() {
+        currentLesson = parseInt(document.getElementById('lessonSelect').value);
+        let sorted = students.slice().sort((a,b) => getLessonDisplayScore(b, currentDay, currentLesson) - getLessonDisplayScore(a, currentDay, currentLesson));
+        const mvp = sorted[0];
+        const max = getLessonDisplayScore(mvp, currentDay, currentLesson);
+        if(mvp && max > 0) {
+            document.getElementById('fmvp-streak').style.display = 'none';
+            document.getElementById('mvp-rank-list').innerHTML = generateRankListHTML(sorted, (s) => getLessonDisplayScore(s, currentDay, currentLesson));
+            showOverlay("🏅 本堂 MVP", mvp.name, `本节得分: ${max}`, false);
+            tryPlayAudio('audio-victory');
+            confetti({ particleCount: 150, colors: ['#f9d423', '#fff'] });
+            if(confirm(`是否记录 MVP？`)) { mvp.stats.lessonMvp++; renderGrid(); }
+        } else alert("暂无数据!");
+    }
+    function showDailyFMVP() {
+        let sorted = students.slice().sort((a,b) => getDayFinalScore(b, currentDay) - getDayFinalScore(a, currentDay));
+        const fmvp = sorted[0];
+        const max = getDayFinalScore(fmvp, currentDay);
+        if(fmvp && max > 0) {
+            let stats = JSON.parse(localStorage.getItem('fmvp_streak') || '{}');
+            let streak = (stats[fmvp.name] || 0) + 1;
+            stats[fmvp.name] = streak;
+            localStorage.setItem('fmvp_streak', JSON.stringify(stats));
+            let snd = 'audio-fmvp-1', txt = "🏆 FMVP: UNSTOPPABLE!";
+            if(streak===2) { snd='audio-fmvp-2'; txt="✌️ 2连冠: KILLING SPREE!"; }
+            else if(streak===3) { snd='audio-fmvp-3'; txt="🔥 3连冠: RAMPAGE!"; }
+            else if(streak===4) { snd='audio-fmvp-4'; txt="👑 4连冠: DOMINATING!"; }
+            else if(streak>=5) { snd='audio-fmvp-5'; txt="🐉 5+连冠: LEGENDARY!"; }
+            document.getElementById('fmvp-streak').innerText = txt;
+            document.getElementById('fmvp-streak').style.display = 'block';
+            document.getElementById('mvp-rank-list').innerHTML = generateRankListHTML(sorted, (s) => getDayFinalScore(s, currentDay));
+            showOverlay("📅 本日 FMVP", fmvp.name, `今日总分: ${max}`, true);
+            tryPlayAudio(snd);
+            confetti({ particleCount: 300, spread: 150 });
+            if(confirm(`记录 FMVP？`)) { fmvp.stats.dayMvp++; renderGrid(); }
+        } else alert("暂无数据!");
+    }
+    function showGrandFMVP() {
+        let sorted = students.slice().sort((a,b) => getCampTotal(b) - getCampTotal(a));
+        const grand = sorted[0];
+        const max = getCampTotal(grand);
+        if(grand && max > 0) {
+            document.getElementById('fmvp-streak').style.display = 'none';
+            document.getElementById('mvp-rank-list').innerHTML = generateRankListHTML(sorted, (s) => getCampTotal(s));
+            showOverlay("👑 总决赛 FMVP", grand.name, `总积分: ${max}`, true);
+            tryPlayAudio('audio-legendary');
+            let end = Date.now() + 3000;
+            (function f(){ confetti({ particleCount: 10, spread: 60, origin:{x:Math.random(), y:0.5} }); if(Date.now()<end) requestAnimationFrame(f); })();
+        }
+    }
+    function showOverlay(title, name, score, isFmvp) {
+        const el = document.getElementById('mvp-overlay');
+        document.getElementById('mvp-title').innerText = title;
+        document.getElementById('mvp-name').innerText = name;
+        document.getElementById('mvp-score').innerText = score;
+        if(isFmvp) el.classList.add('fmvp-style'); else el.classList.remove('fmvp-style');
+        el.classList.add('active');
+    }
+    function triggerPentaKillEffect() {
+        const overlay = document.getElementById('penta-overlay');
+        overlay.classList.add('active');
+        setTimeout(() => { overlay.classList.remove('active'); }, 3000);
+    }
+    function createDanmu(text, color, isSuper) {
+        const d = document.createElement('div');
+        if (isSuper) { d.className = 'danmu danmu-super'; d.innerHTML = `<span>${text}</span>`; }
+        else { d.className = 'danmu'; d.innerText = text; d.style.color = color || '#fff'; }
+        d.style.top = (15 + Math.random() * 65) + '%';
+        document.body.appendChild(d);
+        setTimeout(() => d.remove(), 8000);
+    }
+    function toggleBtn(id, field) {
+        let s = findStudent(id); if (!s) return;
+        const oldTotal = getCampTotal(s);
+        let d = ensureData(s);
+        const name = s.name;
+        if (field === 'sign') {
+            if (d.sign === CONFIG.values.sign) d.sign = 0;
+            else { d.sign = CONFIG.values.sign; createDanmu(`🚀 [${name}] 准备出击!`, "#00ff00"); tryPlayAudio('audio-minions'); }
+        } 
+        else if (field === 'ask') {
+            const val = d.ask || 0;
+            if (val < CONFIG.values.ask_max) {
+                d.ask = val + CONFIG.values.ask_step;
+                const count = d.ask / CONFIG.values.ask_step;
+                if(count === 1) { tryPlayAudio('audio-firstblood'); createDanmu(`🩸 FIRST BLOOD! [${name}]`, "#ff0000"); }
+                else if(count === 2) { tryPlayAudio('audio-doublekill'); createDanmu(`✌️ DOUBLE KILL! [${name}]`, "#ff4500"); }
+                else if(count === 3) { tryPlayAudio('audio-triplekill'); createDanmu(`🔥 TRIPLE KILL! [${name}]`, "#ff00ff"); }
+                else if(count === 4) { tryPlayAudio('audio-quadrakill'); createDanmu(`🌪️ QUADRA KILL! [${name}]`, "#00ffff"); }
+                else if(count === 5) { 
+                    tryPlayAudio('audio-pentakill'); createDanmu(`☠️ PENTA KILL! [${name}]`, "#ff0000"); 
+                    triggerPentaKillEffect(); studentGrid.style.pointerEvents='none'; setTimeout(()=>studentGrid.style.pointerEvents='auto',3000); s.stats.penta++; 
+                }
+            } else d.ask = 0;
+        }
+        else if (field === 'feynman') {
+            if (d.feynman === CONFIG.values.feynman_full) d.feynman = CONFIG.values.feynman_late;
+            else if (d.feynman === CONFIG.values.feynman_late) d.feynman = 0;
+            else { d.feynman = CONFIG.values.feynman_full; confetti({particleCount:50, origin:{y:0.7}}); }
+        }
+        checkRankUp(s, oldTotal); renderGrid(); 
+    }
+    function updateSelect(id, field, val) {
+        let s = findStudent(id); if(!s) return;
+        const oldTotal = getCampTotal(s);
+        let d = ensureData(s);
+        d[field] = parseInt(val);
+        if (field === 'imp') {
+            const v = parseInt(val);
+            if (v === 10) { createDanmu(`🚀 [${s.name}] 夯爆了！！！`, null, true); confetti({particleCount:80, spread:100, origin:{y:0.5}}); } 
+            else if (v === 5) createDanmu(`😐 [${s.name}] NPC~~`, "#95a5a6");
+        }
+        checkRankUp(s, oldTotal); renderGrid();
+    }
+    function addPunish(id) {
+        let s = findStudent(id); if(!s) return;
+        let d = ensureData(s);
+        d.punish = (d.punish || 0) + CONFIG.values.punish_step;
+        const count = d.punish / CONFIG.values.punish_step;
+        if(count===1) tryPlayAudio('snd-p1');
+        else if(count===2) tryPlayAudio('snd-p2');
+        else if(count===3) tryPlayAudio('snd-p3');
+        else if(count>=4) tryPlayAudio('snd-p4');
+        renderGrid();
+    }
+    function addStudent() {
+        const name = prompt("学员姓名:");
+        if(name) { students.push({ id: Date.now(), name: name, scores: {}, stats: { lessonMvp: 0, dayMvp: 0, penta: 0 } }); manualSortAndRender(); }
+    }
+    function manualSortAndRender() {
+        students.sort((a, b) => getCampTotal(b) - getCampTotal(a));
+        renderGrid();
+    }
+
+    // --- 战报导出系统 ---
+    function renderGrid() {
+        currentLesson = parseInt(document.getElementById('lessonSelect').value);
+        const classVal = document.getElementById('classSelect').value;
+        const maxLessons = CLASS_SCHEDULES[classVal][currentDay].length;
+        
+        document.querySelector('.btn-day-fmvp').style.display = (currentLesson === maxLessons) ? 'flex' : 'none';
+        document.querySelector('.btn-final-fmvp').style.display = (currentDay === 5 && currentLesson === maxLessons) ? 'flex' : 'none';
+        
+        const grid = document.getElementById('studentGrid');
+        grid.innerHTML = '';
+        
+        students.forEach((student) => {
+            const d = student.scores[currentDay] && student.scores[currentDay][currentLesson] ? student.scores[currentDay][currentLesson] : {};
+            const lessonScore = getLessonDisplayScore(student, currentDay, currentLesson);
+            const lessonGradeChar = getLessonGradeChar(lessonScore);
+            const campTotal = getCampTotal(student);
+            const rank = getRank(campTotal);
+            const nextRank = getNextRankInfo(campTotal);
+            const progressPct = Math.min(100, (campTotal / CONFIG.maxScore) * 100).toFixed(1);
+            
+            let historyHtml = '';
+            for(let i=1; i<=5; i++) {
+                const sScore = getDayFinalScore(student, i);
+                let displayChar = (i < currentDay || (i === currentDay && sScore > 0)) ? getDailyGradeChar(sScore, i) : '-';
+                historyHtml += `<div class="hist-day grade-val-${displayChar}">D${i}:${displayChar}</div>`;
+            }
+
+            const card = document.createElement('div');
+            card.className = `card ${rank.css}`;
+            card.innerHTML = `
+                <div class="card-header">
+                    <div class="user-info">
+                        <div class="avatar" style="border-color:${rank.color}">${student.name[0]}</div>
+                        <div>
+                            <div class="editable-name" onclick="renameStudent(${student.id})">${student.name} <span class="editable-icon">✎</span></div>
+                            <div class="badges-row">
+                                ${student.stats.lessonMvp > 0 ? `<div class="badge-item badge-mvp-lesson">🏅×${student.stats.lessonMvp}</div>` : ''}
+                                ${student.stats.dayMvp > 0 ? `<div class="badge-item badge-mvp-day">🏆×${student.stats.dayMvp}</div>` : ''}
+                                ${student.stats.penta > 0 ? `<div class="badge-item badge-penta">🐉×${student.stats.penta}</div>` : ''}
+                            </div>
+                        </div>
+                    </div>
+                    <div class="score-badge"><div class="total-at">${campTotal}</div><div class="sub-score">总积分</div></div>
+                </div>
+                <div class="daily-history">${historyHtml}</div>
+                <div class="auto-eval-bar">
+                    <div class="eval-left"><div>本节评级: <span class="grade-val-${lessonGradeChar}" style="font-weight:bold">${lessonGradeChar}级</span></div></div>
+                    <div class="eval-right"><div>本节得分</div><div style="color:#fff">${lessonScore}</div></div>
+                </div>
+                <div class="actions-area">
+                    <div class="skill-btn ${d.sign?'active':''}" onclick="toggleBtn(${student.id}, 'sign')"><div class="label">签到</div><div class="value">+10</div></div>
+                    <div class="skill-btn ask-btn ${d.ask>=4?'active stage-'+(d.ask/4):''}" onclick="toggleBtn(${student.id}, 'ask')"><div class="label">提问</div><div class="value">${d.ask||0}/20</div></div>
+                    <div class="select-container ${d.imp>0?'has-value':''}"><select onchange="updateSelect(${student.id}, 'imp', this.value)"><option value="0">评价 (无)</option>${CONFIG.tiers.impression.options.map(o=>`<option value="${o.val}" ${d.imp===o.val?'selected':''}>${o.label}</option>`).join('')}</select></div>
+                    <div class="skill-btn feynman-btn ${d.feynman===80?'active-full':(d.feynman===40?'active-late':'')}" onclick="toggleBtn(${student.id}, 'feynman')"><div class="label">★ 费曼技巧</div><div class="value">${d.feynman===80?'✔ 完成':(d.feynman===40?'⚠️ 补交':'+80/+40')}</div></div>
+                    <div class="select-container ${d.hw>0?'has-value':''}"><select onchange="updateSelect(${student.id}, 'hw', this.value)"><option value="0">作业 (无)</option>${CONFIG.tiers.hw.options.map(o=>`<option value="${o.val}" ${d.hw===o.val?'selected':''}>${o.label}</option>`).join('')}</select></div>
+                    <div class="select-container ${d.exam>0?'has-value':''}"><select onchange="updateSelect(${student.id}, 'exam', this.value)"><option value="0">小测 (无)</option>${CONFIG.tiers.quiz.options.map(o=>`<option value="${o.val}" ${d.exam===o.val?'selected':''}>${o.label}</option>`).join('')}</select></div>
+                    <div class="skill-btn punish-btn" onclick="addPunish(${student.id})"><div class="label">违纪扣分 (叠加)</div><div class="punish-val">-${d.punish||0}</div></div>
+                </div>
+                <div class="progress-container">
+                    <div class="progress-info"><span>进度: ${progressPct}%</span><span>距离【${nextRank.name}】还差 ${nextRank.diff} 分</span></div>
+                    <div class="progress-track"><div class="progress-bar" style="width: ${progressPct}%; background:${rank.color}"></div></div>
+                </div>
+            `;
+            
+            if (currentLesson === maxLessons) {
+                const reportBtn = document.createElement('button');
+                reportBtn.className = "report-btn-v4";
+                reportBtn.innerHTML = `📊 生成 Day ${currentDay} 战报档案`;
+                reportBtn.onclick = (e) => { e.stopPropagation(); generateFinalReport(student, currentDay, classVal); };
+                card.appendChild(reportBtn);
+            }
+            grid.appendChild(card);
+        });
+    }
+
+    // 精密战报生成系统
+    function generateFinalReport(s, day, classType) {
+        const dayScore = getDayFinalScore(s, day);
+        const dayGrade = getDailyGradeChar(dayScore, day);
+        const lessons = CLASS_SCHEDULES[classType][day];
+        const campTotal = getCampTotal(s);
+        const rank = getRank(campTotal);
+        
+        // 计算班级名次 (基于总积分排序后的索引)
+        const sortedAll = students.slice().sort((a,b) => getCampTotal(b) - getCampTotal(a));
+        const classRankIndex = sortedAll.findIndex(item => item.id === s.id) + 1;
+
+        let askSum = 0, impSum = 0, feynmanSum = 0, hwSum = 0, quizSum = 0, punishSum = 0;
+        let hwTotalMax = 0, quizTotalMax = 0; 
+
+        let timelineHtml = lessons.map((name, i) => {
+            const lNum = i + 1;
+            const lData = (s.scores[day] && s.scores[day][lNum]) || {};
+            const score = getLessonDisplayScore(s, day, lNum);
+            const grade = getLessonGradeChar(score);
+            
+            askSum += (lData.ask || 0);
+            impSum += (lData.imp || 0);
+            feynmanSum += (lData.feynman || 0);
+            hwSum += (lData.hw || 0);
+            quizSum += (lData.exam || 0);
+            punishSum += (lData.punish || 0);
+
+            hwTotalMax += 40; 
+            quizTotalMax += 10;
+            
+            return `<div style="background:rgba(255,255,255,0.03); border:1px solid #334155; padding:8px; border-radius:10px; text-align:center;">
+                        <div style="font-size:0.7rem; color:#94a3b8">L${lNum}</div>
+                        <div style="font-weight:900; font-size:1.4rem; color:${grade === 'S' ? '#fbbf24' : '#a78bfa'}">${grade}</div>
+                    </div>`;
+        }).join('');
+
+        const academicHw100 = (hwTotalMax > 0 ? (hwSum / hwTotalMax) * 100 : 0).toFixed(1);
+        const academicQuiz100 = (quizTotalMax > 0 ? (quizSum / quizTotalMax) * 100 : 0).toFixed(1);
+        const metacognition100 = dayScore > 0 ? ((feynmanSum / dayScore) * 100).toFixed(1) : 0;
+
+        const growthData = [];
+        for(let i=1; i<=5; i++) growthData.push(getDayFinalScore(s, i));
+
+        const win = window.open('', '_blank');
+        win.document.write(`
+            <!DOCTYPE html>
+            <html lang="zh-CN">
+            <head>
+                <meta charset="UTF-8">
+                <script src="https://cdn.jsdelivr.net/npm/chart.js"><\/script>
+                <style>
+                    :root { --bg: #0b1120; --card: #1e293b; --gold: #fbbf24; --blue: #38bdf8; --purple: #a78bfa; --text: #f1f5f9; --sub: #94a3b8; --border: #334155; --green: #4ade80; --red: #f87171;}
+                    body { background: var(--bg); color: var(--text); font-family: 'Segoe UI', sans-serif; margin: 0; padding: 25px; line-height: 1.5; }
+                    .container { max-width: 1000px; margin: 0 auto; }
+                    .card { background: var(--card); border: 1px solid var(--border); border-radius: 20px; padding: 25px; margin-bottom: 25px; box-shadow: 0 10px 30px rgba(0,0,0,0.3); }
+                    .header { background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%); padding: 30px; border-radius: 24px; border: 1px solid var(--border); display: flex; align-items: center; gap: 25px; position: relative; margin-bottom: 25px; }
+                    .avatar { width: 100px; height: 100px; border-radius: 50%; background: var(--gold); color: #000; font-size: 3rem; display: flex; align-items: center; justify-content: center; font-weight: 900; border: 4px solid var(--gold); }
+                    .grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 20px; }
+                    .stat-box { background: rgba(0,0,0,0.25); border: 1px solid var(--border); padding: 20px; border-radius: 16px; position: relative; overflow: hidden; }
+                    .val { font-size: 2rem; font-weight: 900; margin: 10px 0; }
+                    .progress { height: 6px; background: #334155; border-radius: 3px; margin-top: 10px; overflow: hidden; }
+                    .p-fill { height: 100%; border-radius: 3px; transition: 1.5s ease-out; }
+                    .timeline { display: grid; grid-template-columns: repeat(${lessons.length}, 1fr); gap: 10px; margin-top: 15px; }
+                    .main-grid { display: grid; grid-template-columns: 1.2fr 0.8fr; gap: 25px; }
+                    .radar-container { height: 300px; }
+                    .trend-container { height: 200px; }
+                    .honor-item { background: rgba(251,191,36,0.1); border: 1px solid var(--gold); padding: 15px; border-radius: 12px; color: var(--gold); display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+                    .btn-print { width: 100%; padding: 18px; background: var(--blue); color: #000; border: none; border-radius: 15px; font-weight: 900; cursor: pointer; font-size: 1.1rem; }
+                    @media print { .btn-print { display: none; } }
+                </style>
+            </head>
+            <body>
+                <div class="container">
+                    <div class="header">
+                        <div style="position: absolute; right: 0; top: 0; background: var(--gold); color: #000; font-weight: 900; padding: 8px 30px; border-bottom-left-radius: 20px;">班级名次：第 ${classRankIndex} 名</div>
+                        <div class="avatar">${s.name[0]}</div>
+                        <div>
+                            <div style="color:var(--gold); font-weight:bold; letter-spacing:1px; margin-bottom:5px;">DAY 0${day} 精准战报 | 评级: ${dayGrade}</div>
+                            <h1 style="margin:0; font-size:3rem;">${s.name}</h1>
+                            <div style="color:var(--sub); margin-top:5px;">累计战功: ${campTotal} | 当前段位: ${rank.name}</div>
+                        </div>
+                    </div>
+
+                    <div class="card">
+                        <div style="color:var(--sub); font-size:0.8rem; font-weight:bold; text-transform:uppercase; margin-bottom:20px; letter-spacing:1px;">精密表现拆解 / Performance Analysis</div>
+                        <div class="grid3">
+                            <div class="stat-box">
+                                <div style="font-size:0.85rem;">交互投入度</div>
+                                <div class="val" style="color:var(--gold)">${askSum + (impSum * 10)}</div>
+                                <div class="progress"><div class="p-fill" style="width:${Math.min(100, (askSum+impSum*10)/150*100)}%; background:var(--gold)"></div></div>
+                                <div style="font-size:0.65rem; color:var(--sub); margin-top:10px;">提问与逻辑交互频率指标</div>
+                            </div>
+                            <div class="stat-box">
+                                <div style="font-size:0.85rem;">知识落实度 (100分制)</div>
+                                <div style="display:flex; justify-content:space-between; margin-top:10px;">
+                                    <span style="font-size:0.75rem;">作业Avg: ${academicHw100}%</span>
+                                    <span style="font-size:0.75rem;">测验Avg: ${academicQuiz100}%</span>
+                                </div>
+                                <div class="progress"><div class="p-fill" style="width:${academicHw100}%; background:var(--green)"></div></div>
+                                <div class="progress" style="margin-top:5px;"><div class="p-fill" style="width:${academicQuiz100}%; background:var(--red)"></div></div>
+                            </div>
+                            <div class="stat-box">
+                                <div style="font-size:0.85rem;">元认知深度评估</div>
+                                <div class="val" style="color:var(--purple)">${metacognition100}%</div>
+                                <div class="progress"><div class="p-fill" style="width:${metacognition100}%; background:var(--purple)"></div></div>
+                                <div style="font-size:0.65rem; color:var(--sub); margin-top:10px;">费曼占比分析 (基于今日得分)</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="card" style="padding:20px;">
+                        <div style="font-weight:bold; margin-bottom:15px; display:flex; align-items:center; gap:10px;">📅 当日战绩轨迹轨迹追踪 / TIMELINE</div>
+                        <div class="timeline">${timelineHtml}</div>
+                    </div>
+
+                    <div class="main-grid">
+                        <div class="card">
+                            <div style="font-weight:bold; margin-bottom:20px; color:var(--blue)">🧠 能力模型诊断 (Radar)</div>
+                            <div class="radar-container"><canvas id="radarChart"></canvas></div>
+                        </div>
+                        <div class="card">
+                            <div style="font-weight:bold; margin-bottom:20px; color:var(--gold)">🏆 荣誉资产与行动清单</div>
+                            <div class="honor-item">
+                                <div><strong>思维高光</strong><br><small>深度逻辑产出</small></div>
+                                <div style="font-size:1.8rem; font-weight:900;">${impSum}</div>
+                            </div>
+                            <div class="honor-item" style="border-color:var(--red); color:var(--red); background:rgba(248,113,113,0.05);">
+                                <div><strong>违纪扣分</strong><br><small>课堂行为规范</small></div>
+                                <div style="font-size:1.8rem; font-weight:900;">-${punishSum}</div>
+                            </div>
+                            <div style="margin:25px 0 10px 0; font-size:0.8rem; font-weight:bold; color:var(--sub);">GROWTH TRAJECTORY / 积分成长曲线</div>
+                            <div class="trend-container"><canvas id="trendChart"></canvas></div>
+                            <div style="background:#151d29; padding:15px; border-radius:12px; margin-top:20px; border:1px solid var(--border);">
+                                <div style="color:var(--green); font-weight:bold; font-size:0.9rem; margin-bottom:8px;">★ 专家评估建议：</div>
+                                <p style="font-size:0.85rem; color:var(--sub); margin:0;">课堂逻辑活跃，${academicQuiz100 < 80 ? '建议针对小测薄弱点进行针对性复盘，提升知识转化率。' : '当前掌握度极佳，可尝试进行更高难度的思维教授尝试。'}</p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <button class="btn-print" onclick="window.print()">📥 打印 / 下载 个人数据评估档案 (PDF)</button>
+                </div>
+
+                <script>
+                    Chart.defaults.color = '#94a3b8';
+                    Chart.defaults.borderColor = '#334155';
+                    
+                    new Chart(document.getElementById('radarChart'), {
+                        type: 'radar',
+                        data: {
+                            labels: ['费曼深度', '课堂参与', '作业质量', '测验表现', '纪律规范'],
+                            datasets: [{
+                                data: [${metacognition100}, ${Math.min(100, (askSum+impSum*10)/1.5)}, ${academicHw100}, ${academicQuiz100}, ${Math.max(0, 100 - punishSum*2)}],
+                                backgroundColor: 'rgba(56, 189, 248, 0.4)',
+                                borderColor: '#38bdf8', borderWidth: 2, pointRadius: 3, pointBackgroundColor: '#fff'
+                            }]
+                        },
+                        options: {
+                            responsive: true, maintainAspectRatio: false,
+                            scales: { r: { min: 0, max: 100, ticks: { display: false }, pointLabels: { font: { size: 12 } } } },
+                            plugins: { legend: { display: false } }
+                        }
+                    });
+
+                    new Chart(document.getElementById('trendChart'), {
+                        type: 'line',
+                        data: {
+                            labels: ['D1', 'D2', 'D3', 'D4', 'D5'],
+                            datasets: [{
+                                data: [${growthData.join(',')}],
+                                borderColor: '#fbbf24', tension: 0.4, borderWidth: 3, fill: false, pointRadius: 5, pointBackgroundColor: '#fbbf24'
+                            }]
+                        },
+                        options: {
+                            responsive: true, maintainAspectRatio: false,
+                            plugins: { legend: { display: false } },
+                            scales: { y: { display: false }, x: { grid: { display: false } } }
+                        }
+                    });
+                <\/script>
+            </body>
+            </html>
+        `);
+        win.document.close();
+    }
+</script>
+</body>
+</html>
